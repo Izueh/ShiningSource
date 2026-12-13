@@ -64,14 +64,14 @@ static int display_paced;
  * launcher's settings file in the working folder ("key=value" lines). At start the variable decides when it is
  * set, else the file, else the default; the menu writes what it changes back to the file (see "options menu"). */
 enum { SET_MODE, SET_BORDER, SET_STYLE, SET_SIDES, SET_WINDOW_MODE, SET_VSYNC, SET_VOLUME, SET_SMOOTH, SET_SKIP,
-       SET_BARS, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_COUNT };
+       SET_BARS, SET_SHADER, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_COUNT };
 static const char *const setting_keys[SET_COUNT] = { "mode", "border", "border_style", "sides", "window_mode", "vsync", "volume", "smooth", "skip", "qol_bars",
-                                                     "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro" };
+                                                     "shader", "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro" };
 static const char *const setting_variables[SET_COUNT] = { "SS_MODE", "SS_BORDER", "SS_BORDER_STYLE", "SS_SIDES", "SS_WINDOW_MODE", "SS_VSYNC",
-                                                          "SS_VOLUME", "SS_SMOOTH", "SS_SKIP", "SS_QOL_BARS", "SS_HUD_SCALE", "SS_REMOTE_SFX", "SS_FULLSCREEN",
+                                                          "SS_VOLUME", "SS_SMOOTH", "SS_SKIP", "SS_QOL_BARS", "SS_SHADER", "SS_HUD_SCALE", "SS_REMOTE_SFX", "SS_FULLSCREEN",
                                                           "SS_PAD_PROFILE", "SS_PAD", "SS_PAD_GAMECUBE", "SS_WIDE_PRO" };
 static char setting_file[SET_COUNT][64];        /* includes the ten comma-separated controller bindings */
-static int option_vsync = 1, option_volume = 100, option_smooth = 1, option_skip = 1, vsync_refused;
+static int option_vsync = 1, option_volume = 100, option_smooth = 1, option_skip = 1, option_shader, vsync_refused;
 static enum ss_window_mode option_window_mode = SS_WINDOW_WINDOWED;
 #ifndef __ANDROID__
 static enum ss_window_mode last_fullscreen_mode = SS_WINDOW_BORDERLESS;
@@ -307,6 +307,9 @@ enum { WIDE_16_9_SIDES = SS_WIDE_16_9_W - SS_SCREEN_W };
 static uint32_t wide_field[WIDE_SIDE_PIXELS];
 static int wide_field_extra, wide_field_age, wide_frontend_blackout;
 static unsigned wide_field_light, wide_transition_light, wide_plain_light = 256;
+enum { SHADER_OFF, SHADER_SHARP, SHADER_LCD, SHADER_SCANLINES, SHADER_CRT, SHADER_COUNT };
+static SDL_Texture *fx_texture, *shader_patterns[SHADER_COUNT];
+static int fx_w, fx_h;
 static int font_state, texture_remade;
 
 static void make_textures(void)
@@ -343,6 +346,15 @@ static void make_textures(void)
     if (hud_texture) {
         SDL_SetTextureScaleMode(hud_texture, SDL_SCALEMODE_NEAREST);
         SDL_SetTextureBlendMode(hud_texture, SDL_BLENDMODE_BLEND);
+    }
+    if (fx_texture)
+        SDL_DestroyTexture(fx_texture);
+    fx_texture = NULL;
+    fx_w = fx_h = 0;
+    for (int i = 0; i < SHADER_COUNT; i++) {
+        if (shader_patterns[i])
+            SDL_DestroyTexture(shader_patterns[i]);
+        shader_patterns[i] = NULL;
     }
     texture_remade = 1;                 /* the frame at hand is uploaded again (ss_plat_present) */
 }
@@ -539,6 +551,10 @@ int ss_plat_video_init(const char *title)
         ss_remote_sfx_set_enabled(option_remote_sfx);
         text = setting_text(SET_WIDE_PRO);
         option_wide_pro = !(text && text[0] == '0');
+        text = setting_text(SET_SHADER);
+        option_shader = text ? atoi(text) : 0;
+        if (option_shader < 0 || option_shader >= SHADER_COUNT)
+            option_shader = 0;
         if (classic < 0)
             read_mode();
         if (classic && !getenv("SS_MODE"))
@@ -1713,7 +1729,7 @@ static uint16_t touch_buttons(int width, int height)
  * reset (the textures are made again, as when the graphics device was reset). With it set, what the menu does is
  * written to stderr. */
 enum { ITEM_RESUME, ITEM_MODE, ITEM_BORDER, ITEM_STYLE, ITEM_SIDES, ITEM_WINDOW_MODE, ITEM_VSYNC, ITEM_VOLUME, ITEM_SMOOTH, ITEM_SKIP,
-       ITEM_BARS, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
+       ITEM_BARS, ITEM_SHADER, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
 enum { INFO_LINES = 8, INFO_BYTES = 96 };
 static int menu_row, menu_quit_armed, menu_online;
 static enum ss_game_language menu_language = SS_LANG_UNCHOSEN;
@@ -1752,6 +1768,7 @@ static int menu_items(int *items)
     items[n++] = ITEM_SMOOTH;
     items[n++] = ITEM_SKIP;
     items[n++] = ITEM_BARS;             /* experimental: the triggers step the L and R bars backwards */
+    items[n++] = ITEM_SHADER;           /* post-processing filter presets */
     if (!classic)
         items[n++] = ITEM_WIDE_PRO;
     items[n++] = ITEM_LANGUAGE;
@@ -1773,6 +1790,7 @@ static const char *item_label(int item)
         { "Smooth fast blinking", "Atténuer le clignotement", "Schnelles Blinken glätten", "Attenua lampeggi rapidi", "Suavizar parpadeo rápido" },
         { "Skip scene with Start", "Passer la scène avec Start", "Szene mit Start überspringen", "Salta scena con Start", "Saltar escena con Start" },
         { "LT / RT: bars backwards", "LT / RT : barres en arrière", "LT / RT: Leisten rückwärts", "LT / RT: barre indietro", "LT / RT: barras hacia atrás" },
+        { "Shader", "Shader", "Shader", "Shader", "Shader" },
         { "Experimental: larger status", "Expérimental : état agrandi", "Experimentell: größere Anzeige", "Sperimentale: stato ingrandito", "Experimental: indicadores grandes" },
         { "Restored Multiplayer Audio", "Audio multijoueur restauré", "Mehrspieler-Audio wiederhergestellt", "Audio multigiocatore ripristinato", "Audio Multijugador Restaurado" },
         { "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro" },
@@ -1822,6 +1840,10 @@ static const char *item_value(int item, char *buffer, size_t capacity)
     case ITEM_SMOOTH: return option_smooth ? on : off;
     case ITEM_SKIP: return option_skip ? on : off;
     case ITEM_BARS: return ss_qol_bars() ? on : off;
+    case ITEM_SHADER: {
+        static const char *const shader_names[SHADER_COUNT] = { NULL, "Sharp Bilinear", "LCD Grid", "Scanlines", "CRT" };
+        return option_shader == SHADER_OFF ? off : shader_names[option_shader];
+    }
     case ITEM_HUD: return option_hud ? on : off;
     case ITEM_REMOTE_SFX: return option_remote_sfx ? on : off;
     case ITEM_WIDE_PRO: return option_wide_pro ? on : off;
@@ -1838,7 +1860,7 @@ static void setting_value(int which, char *out, size_t capacity)
 {
     int number = which == SET_BORDER ? border : which == SET_STYLE ? border_style : which == SET_SIDES ? sides_field
                  : which == SET_VSYNC ? option_vsync : which == SET_VOLUME ? option_volume
-                 : which == SET_SMOOTH ? option_smooth : which == SET_BARS ? ss_qol_bars() : which == SET_HUD ? option_hud
+                 : which == SET_SMOOTH ? option_smooth : which == SET_BARS ? ss_qol_bars() : which == SET_SHADER ? option_shader : which == SET_HUD ? option_hud
                  : which == SET_REMOTE_SFX ? option_remote_sfx : which == SET_WIDE_PRO ? option_wide_pro : option_skip;
     if (which == SET_MODE)
         SDL_snprintf(out, capacity, "%s", classic ? "classic" : "enhanced");
@@ -1990,6 +2012,10 @@ static void item_change(int item, int step)
     case ITEM_BARS:
         ss_qol_set_bars(!ss_qol_bars());
         which = SET_BARS;
+        break;
+    case ITEM_SHADER:
+        option_shader = (option_shader + step + SHADER_COUNT) % SHADER_COUNT;
+        which = SET_SHADER;
         break;
     case ITEM_HUD:
         option_hud = !option_hud;       /* show_picture tells the core, with the next picture */
@@ -3191,6 +3217,87 @@ static void canvas_decor_update(int width, int height)
 /* A console-sized picture without art around it (CANVAS_PLAIN on the canvas): a copy whose outer CANVAS_FADE
  * pixels fade into the black around it, as a film's frame does into a dark room; NULL when the picture is not
  * one of those (it is then shown as it is). Only the copy changes, never the game's picture. */
+static SDL_Texture *ensure_shader_pattern(int preset)
+{
+    uint32_t pixels[16];
+    SDL_BlendMode mul_keep_alpha;
+    int x, y;
+    if (shader_patterns[preset])
+        return shader_patterns[preset];
+    for (y = 0; y < 4; y++) {
+        for (x = 0; x < 4; x++) {
+            uint8_t shade = 255;
+            if (preset == SHADER_LCD) {
+                if (x == 3 && y == 3) shade = 140;
+                else if (x == 3 || y == 3) shade = 185;
+            } else if (preset == SHADER_SCANLINES) {
+                if (y >= 2) shade = 155;
+            } else if (preset == SHADER_CRT) {
+                if (y == 3) shade = 125;
+                else if (y == 2) shade = 185;
+                if (x == 3) shade = (uint8_t)(shade * 225 / 255);
+            }
+            pixels[y * 4 + x] = 0xFF000000u | ((uint32_t)shade << 16) | ((uint32_t)shade << 8) | shade;
+        }
+    }
+    shader_patterns[preset] = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 4, 4);
+    if (!shader_patterns[preset])
+        return NULL;
+    SDL_UpdateTexture(shader_patterns[preset], NULL, pixels, 4 * 4);
+    SDL_SetTextureScaleMode(shader_patterns[preset], SDL_SCALEMODE_NEAREST);
+    mul_keep_alpha = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_DST_COLOR, SDL_BLENDFACTOR_ZERO, SDL_BLENDOPERATION_ADD,
+                                                SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
+    SDL_SetTextureBlendMode(shader_patterns[preset], mul_keep_alpha);
+    return shader_patterns[preset];
+}
+
+static void draw_game_texture(const SDL_FRect *source, const SDL_FRect *dst)
+{
+    int tw, th;
+    SDL_Texture *prev_target;
+    if (option_shader == SHADER_OFF) {
+        SDL_RenderTexture(renderer, texture, source, dst);
+        return;
+    }
+    tw = (int)source->w * 4;
+    th = (int)source->h * 4;
+    if (tw <= 0 || th <= 0) {
+        SDL_RenderTexture(renderer, texture, source, dst);
+        return;
+    }
+    if (!fx_texture || fx_w != tw || fx_h != th) {
+        if (fx_texture)
+            SDL_DestroyTexture(fx_texture);
+        fx_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, tw, th);
+        if (!fx_texture) {
+            fx_w = fx_h = 0;
+            SDL_RenderTexture(renderer, texture, source, dst);
+            return;
+        }
+        fx_w = tw;
+        fx_h = th;
+        SDL_SetTextureScaleMode(fx_texture, SDL_SCALEMODE_LINEAR);
+        SDL_SetTextureBlendMode(fx_texture, SDL_BLENDMODE_BLEND);
+    }
+    prev_target = SDL_GetRenderTarget(renderer);
+    if (!SDL_SetRenderTarget(renderer, fx_texture)) {
+        SDL_RenderTexture(renderer, texture, source, dst);
+        return;
+    }
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+    SDL_RenderClear(renderer);
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
+    SDL_RenderTexture(renderer, texture, source, NULL);
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    if (option_shader >= SHADER_LCD && option_shader < SHADER_COUNT) {
+        SDL_Texture *pat = ensure_shader_pattern(option_shader);
+        if (pat)
+            SDL_RenderTextureTiled(renderer, pat, NULL, 1.0f, NULL);
+    }
+    SDL_SetRenderTarget(renderer, prev_target);
+    SDL_RenderTexture(renderer, fx_texture, NULL, dst);
+}
+
 enum { CANVAS_FADE_EDGE = 8 };
 static const uint32_t *canvas_frame;    /* the frame being shown (ss_plat_present), for the renderer's copy */
 static const uint32_t *canvas_edge_fade(const uint32_t *pixels, int stride, int w, int h)
@@ -3252,7 +3359,7 @@ static void show_canvas(int width, int height)
             SDL_UpdateTexture(texture, &part, faded, canvas_rect.w * 4);
         }
     }
-    SDL_RenderTexture(renderer, texture, &source, &target);
+    draw_game_texture(&source, &target);
     draw_hud(&inside, canvas_w, canvas_h);
     draw_notice(0, draw_overlay(canvas_w, canvas_h, 0, 0, canvas_w), canvas_w);
 }
@@ -3291,7 +3398,7 @@ static uint16_t show_picture(int width, int height)
     }
     if (classic) {
         draw_border();
-        SDL_RenderTexture(renderer, texture, &source, &inside);
+        draw_game_texture(&source, &inside);
         draw_notice(border, border + draw_overlay(w, h, border, border, view), view);
     } else {
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -3300,7 +3407,7 @@ static uint16_t show_picture(int width, int height)
          * renderer leaves the pixels transparent and the port's field shows through. SS_SIDES=0 keeps black. */
         if (view > SS_SCREEN_W && sides_field)
             draw_field(view, SS_SCREEN_H, 0, 0, 0, 0);
-        SDL_RenderTexture(renderer, texture, &source, &inside);
+        draw_game_texture(&source, &inside);
         draw_wide_strips(view);
         draw_hud(&inside, view, SS_SCREEN_H);
         draw_notice(0, draw_overlay(w, h, 0, 0, view), view);
