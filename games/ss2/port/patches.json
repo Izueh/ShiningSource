@@ -960,6 +960,11 @@
  ],
  "code_08087CC0.c": [
   {
+   "why": "Quality of life (runtime/core/qol.c): when entering town square (0, 0) via death/angel warp while a boss encounter is active, mirror area 4's boss cleanup (clear IsBossEncounterActive and spawn the boss retry portal) instead of the angel drop.",
+   "find": "            sub_080657C4(idx, 1);\n            sub_0800CEFC();\n            p = &players090[idx];\n            p->state = 0xC;\n            p->w22 = 2;\n            p->w1C = 0;",
+   "replace": "            if (sub_0800CDC0() != 0) {\n                sub_08056F8C();\n                sub_0805A66C();\n                sub_080169C8();\n                sub_0800CDAC();\n                sub_080267DC();\n                if (gUnk_03003170.curLevel == 0xD)\n                    sub_080B6360();\n                sub_0800CEFC();\n                p = &players090[idx];\n                p->state = 0;\n                p->w22 = 0;\n                p->w1C = 0;\n            } else {\n                sub_080657C4(idx, 1);\n                sub_0800CEFC();\n                p = &players090[idx];\n                p->state = 0xC;\n                p->w22 = 2;\n                p->w1C = 0;\n            }"
+  },
+  {
    "why": "Quality of life (runtime/core/qol.c): when entering town square (0, 0) after dying in a dungeon/boss room, stop all active 5-slot enemy/boss tasks (gUnk_03004220[0..4]) since sub_080161A4 does not run on intra-scene warps.",
    "find": "        sub_08009930(0, 0);",
    "replace": "        {\n            extern s32 gUnk_030056FC;\n            s32 i;\n            for (i = 0; i <= 4; i++) {\n                u32 tc = (u32)((u8 *)&gUnk_03004220 + i * 0x28);\n                if ((gUnk_030056FC & (1 << i)) || sub_08000470(tc) != 0)\n                    sub_080003A8(tc);\n            }\n            gUnk_030056FC = 0;\n        }\n        sub_08009930(0, 0);"
