@@ -83,9 +83,9 @@
    "replace": "    case 3: {\n        s32 selected;\n        { extern int ss_qol_town_spawn(void); t22_23274(0, ss_qol_town_spawn() ? 0 : 4, 1); }"
   },
   {
-   "why": "Quality of life (runtime/core/qol.c): when Town square spawn is enabled and returning to town from a non-town map (death, stage clear, Angel Feather), redirect inn bed areas (2, 4) to the town square (0) while keeping in-town inn doors working.",
+   "why": "Quality of life (runtime/core/qol.c): when Town square spawn is enabled and returning to town from a non-town map on death, redirect inn bed area (4) to the town square (0) while keeping stage-clear throne room (2) and in-town inn doors working.",
    "find": "    temp_r5 = arg0;\n    temp_r4 = arg1;\n    temp_r2 = (u16) arg2;",
-   "replace": "    temp_r5 = arg0;\n    temp_r4 = arg1;\n    {\n        extern int ss_qol_town_spawn(void);\n        if (temp_r5 == 0 && (temp_r4 == 2 || temp_r4 == 4) && t025SelectState->f0 != 0 && ss_qol_town_spawn()) {\n            extern void sub_0802996C(void);\n            extern s32 sub_080020F4(void);\n            s32 idx = sub_080020F4();\n            temp_r4 = 0;\n            if (gUnk_03003CE0[idx].flags & 0x2000) {\n                sub_0802996C();\n                gUnk_03003CE0[idx].state = 0;\n            }\n        }\n    }\n    temp_r2 = (u16) arg2;"
+   "replace": "    temp_r5 = arg0;\n    temp_r4 = arg1;\n    {\n        extern int ss_qol_town_spawn(void);\n        if (temp_r5 == 0 && temp_r4 == 4 && t025SelectState->f0 != 0 && ss_qol_town_spawn()) {\n            extern void sub_0802996C(void);\n            extern s32 sub_080020F4(void);\n            s32 idx = sub_080020F4();\n            temp_r4 = 0;\n            if (gUnk_03003CE0[idx].flags & 0x2000) {\n                sub_0802996C();\n                gUnk_03003CE0[idx].state = 0;\n            }\n        }\n    }\n    temp_r2 = (u16) arg2;"
   },
   {
    "why": "The paired encounter exit still has the current level in ARM r0 at EU ROM 08027BA6, including the default case.",
