@@ -4,6 +4,7 @@
 #include "shiningsource/runtime.h"
 #include "shiningsource/gamepad.h"
 #include "shiningsource/ini.h"
+#include <math.h>
 #include "shiningsource/language_file.h"
 #include "shiningsource/window_mode.h"
 #include "shiningsource/fbdev.h"     /* its pixel routines are portable: the canvas uses them on every system */
@@ -64,14 +65,14 @@ static int display_paced;
  * launcher's settings file in the working folder ("key=value" lines). At start the variable decides when it is
  * set, else the file, else the default; the menu writes what it changes back to the file (see "options menu"). */
 enum { SET_MODE, SET_BORDER, SET_STYLE, SET_SIDES, SET_WINDOW_MODE, SET_VSYNC, SET_VOLUME, SET_SMOOTH, SET_SKIP,
-       SET_BARS, SET_SHADER, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_COUNT };
+       SET_BARS, SET_SHADER, SET_GBA_COLOR, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_COUNT };
 static const char *const setting_keys[SET_COUNT] = { "mode", "border", "border_style", "sides", "window_mode", "vsync", "volume", "smooth", "skip", "qol_bars",
-                                                     "shader", "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro" };
+                                                     "shader", "gba_color", "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro" };
 static const char *const setting_variables[SET_COUNT] = { "SS_MODE", "SS_BORDER", "SS_BORDER_STYLE", "SS_SIDES", "SS_WINDOW_MODE", "SS_VSYNC",
-                                                          "SS_VOLUME", "SS_SMOOTH", "SS_SKIP", "SS_QOL_BARS", "SS_SHADER", "SS_HUD_SCALE", "SS_REMOTE_SFX", "SS_FULLSCREEN",
+                                                          "SS_VOLUME", "SS_SMOOTH", "SS_SKIP", "SS_QOL_BARS", "SS_SHADER", "SS_GBA_COLOR", "SS_HUD_SCALE", "SS_REMOTE_SFX", "SS_FULLSCREEN",
                                                           "SS_PAD_PROFILE", "SS_PAD", "SS_PAD_GAMECUBE", "SS_WIDE_PRO" };
 static char setting_file[SET_COUNT][64];        /* includes the ten comma-separated controller bindings */
-static int option_vsync = 1, option_volume = 100, option_smooth = 1, option_skip = 1, option_shader, vsync_refused;
+static int option_vsync = 1, option_volume = 100, option_smooth = 1, option_skip = 1, option_shader, option_gba_color, vsync_refused;
 static enum ss_window_mode option_window_mode = SS_WINDOW_WINDOWED;
 #ifndef __ANDROID__
 static enum ss_window_mode last_fullscreen_mode = SS_WINDOW_BORDERLESS;
@@ -307,9 +308,9 @@ enum { WIDE_16_9_SIDES = SS_WIDE_16_9_W - SS_SCREEN_W };
 static uint32_t wide_field[WIDE_SIDE_PIXELS];
 static int wide_field_extra, wide_field_age, wide_frontend_blackout;
 static unsigned wide_field_light, wide_transition_light, wide_plain_light = 256;
-enum { SHADER_OFF, SHADER_SHARP, SHADER_LCD, SHADER_SCANLINES, SHADER_CRT, SHADER_COUNT };
-static SDL_Texture *fx_texture, *shader_patterns[SHADER_COUNT];
-static int fx_w, fx_h;
+enum { SHADER_OFF, SHADER_SHARP, SHADER_LCD, SHADER_LCD_RGB, SHADER_SCANLINES, SHADER_CRT, SHADER_SCALE2X, SHADER_COUNT };
+static SDL_Texture *fx_texture, *scale2x_texture, *shader_patterns[SHADER_COUNT];
+static int fx_w, fx_h, scale2x_ready;
 static int font_state, texture_remade;
 
 static void make_textures(void)
@@ -351,6 +352,15 @@ static void make_textures(void)
         SDL_DestroyTexture(fx_texture);
     fx_texture = NULL;
     fx_w = fx_h = 0;
+    if (scale2x_texture)
+        SDL_DestroyTexture(scale2x_texture);
+    scale2x_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                        SS_MAX_VIEW_W * 2, SS_SCREEN_H * 2);
+    if (scale2x_texture) {
+        SDL_SetTextureScaleMode(scale2x_texture, SDL_SCALEMODE_NEAREST);
+        SDL_SetTextureBlendMode(scale2x_texture, SDL_BLENDMODE_BLEND);
+    }
+    scale2x_ready = 0;
     for (int i = 0; i < SHADER_COUNT; i++) {
         if (shader_patterns[i])
             SDL_DestroyTexture(shader_patterns[i]);
@@ -555,6 +565,8 @@ int ss_plat_video_init(const char *title)
         option_shader = text ? atoi(text) : 0;
         if (option_shader < 0 || option_shader >= SHADER_COUNT)
             option_shader = 0;
+        text = setting_text(SET_GBA_COLOR);
+        option_gba_color = text && text[0] == '1';
         if (classic < 0)
             read_mode();
         if (classic && !getenv("SS_MODE"))
@@ -1729,7 +1741,7 @@ static uint16_t touch_buttons(int width, int height)
  * reset (the textures are made again, as when the graphics device was reset). With it set, what the menu does is
  * written to stderr. */
 enum { ITEM_RESUME, ITEM_MODE, ITEM_BORDER, ITEM_STYLE, ITEM_SIDES, ITEM_WINDOW_MODE, ITEM_VSYNC, ITEM_VOLUME, ITEM_SMOOTH, ITEM_SKIP,
-       ITEM_BARS, ITEM_SHADER, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
+       ITEM_BARS, ITEM_SHADER, ITEM_GBA_COLOR, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
 enum { INFO_LINES = 8, INFO_BYTES = 96 };
 static int menu_row, menu_quit_armed, menu_online;
 static enum ss_game_language menu_language = SS_LANG_UNCHOSEN;
@@ -1769,6 +1781,7 @@ static int menu_items(int *items)
     items[n++] = ITEM_SKIP;
     items[n++] = ITEM_BARS;             /* experimental: the triggers step the L and R bars backwards */
     items[n++] = ITEM_SHADER;           /* post-processing filter presets */
+    items[n++] = ITEM_GBA_COLOR;        /* authentic GBA color correction */
     if (!classic)
         items[n++] = ITEM_WIDE_PRO;
     items[n++] = ITEM_LANGUAGE;
@@ -1791,6 +1804,7 @@ static const char *item_label(int item)
         { "Skip scene with Start", "Passer la scène avec Start", "Szene mit Start überspringen", "Salta scena con Start", "Saltar escena con Start" },
         { "LT / RT: bars backwards", "LT / RT : barres en arrière", "LT / RT: Leisten rückwärts", "LT / RT: barre indietro", "LT / RT: barras hacia atrás" },
         { "Shader", "Shader", "Shader", "Shader", "Shader" },
+        { "GBA colors", "Couleurs GBA", "GBA-Farben", "Colori GBA", "Colores GBA" },
         { "Experimental: larger status", "Expérimental : état agrandi", "Experimentell: größere Anzeige", "Sperimentale: stato ingrandito", "Experimental: indicadores grandes" },
         { "Restored Multiplayer Audio", "Audio multijoueur restauré", "Mehrspieler-Audio wiederhergestellt", "Audio multigiocatore ripristinato", "Audio Multijugador Restaurado" },
         { "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro" },
@@ -1841,9 +1855,10 @@ static const char *item_value(int item, char *buffer, size_t capacity)
     case ITEM_SKIP: return option_skip ? on : off;
     case ITEM_BARS: return ss_qol_bars() ? on : off;
     case ITEM_SHADER: {
-        static const char *const shader_names[SHADER_COUNT] = { NULL, "Sharp Bilinear", "LCD Grid", "Scanlines", "CRT" };
+        static const char *const shader_names[SHADER_COUNT] = { NULL, "Sharp Bilinear", "LCD Grid", "LCD RGB", "Scanlines", "CRT", "Scale2x" };
         return option_shader == SHADER_OFF ? off : shader_names[option_shader];
     }
+    case ITEM_GBA_COLOR: return option_gba_color ? on : off;
     case ITEM_HUD: return option_hud ? on : off;
     case ITEM_REMOTE_SFX: return option_remote_sfx ? on : off;
     case ITEM_WIDE_PRO: return option_wide_pro ? on : off;
@@ -1860,7 +1875,7 @@ static void setting_value(int which, char *out, size_t capacity)
 {
     int number = which == SET_BORDER ? border : which == SET_STYLE ? border_style : which == SET_SIDES ? sides_field
                  : which == SET_VSYNC ? option_vsync : which == SET_VOLUME ? option_volume
-                 : which == SET_SMOOTH ? option_smooth : which == SET_BARS ? ss_qol_bars() : which == SET_SHADER ? option_shader : which == SET_HUD ? option_hud
+                 : which == SET_SMOOTH ? option_smooth : which == SET_BARS ? ss_qol_bars() : which == SET_SHADER ? option_shader : which == SET_GBA_COLOR ? option_gba_color : which == SET_HUD ? option_hud
                  : which == SET_REMOTE_SFX ? option_remote_sfx : which == SET_WIDE_PRO ? option_wide_pro : option_skip;
     if (which == SET_MODE)
         SDL_snprintf(out, capacity, "%s", classic ? "classic" : "enhanced");
@@ -2016,6 +2031,10 @@ static void item_change(int item, int step)
     case ITEM_SHADER:
         option_shader = (option_shader + step + SHADER_COUNT) % SHADER_COUNT;
         which = SET_SHADER;
+        break;
+    case ITEM_GBA_COLOR:
+        option_gba_color = !option_gba_color;
+        which = SET_GBA_COLOR;
         break;
     case ITEM_HUD:
         option_hud = !option_hud;       /* show_picture tells the core, with the next picture */
@@ -3217,33 +3236,101 @@ static void canvas_decor_update(int width, int height)
 /* A console-sized picture without art around it (CANVAS_PLAIN on the canvas): a copy whose outer CANVAS_FADE
  * pixels fade into the black around it, as a film's frame does into a dark room; NULL when the picture is not
  * one of those (it is then shown as it is). Only the copy changes, never the game's picture. */
+static void apply_gba_colors(const uint32_t *src, uint32_t *dst, int count)
+{
+    static uint32_t lut[32768];
+    static int ready;
+    if (!ready) {
+        ready = 1;
+        for (int r = 0; r < 32; r++) {
+            double rl = pow((double)r / 31.0, 2.7);
+            for (int g = 0; g < 32; g++) {
+                double gl = pow((double)g / 31.0, 2.7);
+                for (int b = 0; b < 32; b++) {
+                    double bl = pow((double)b / 31.0, 2.7);
+                    double ro = 0.82 * rl + 0.12 * gl + 0.06 * bl;
+                    double go = 0.04 * rl + 0.72 * gl + 0.24 * bl;
+                    double bo = 0.14 * rl + 0.12 * gl + 0.74 * bl;
+                    int rr = (int)(pow(ro > 1.0 ? 1.0 : ro, 1.0 / 2.2) * 255.0 + 0.5);
+                    int gg = (int)(pow(go > 1.0 ? 1.0 : go, 1.0 / 2.2) * 255.0 + 0.5);
+                    int bb = (int)(pow(bo > 1.0 ? 1.0 : bo, 1.0 / 2.2) * 255.0 + 0.5);
+                    lut[(r << 10) | (g << 5) | b] = ((uint32_t)rr << 16) | ((uint32_t)gg << 8) | (uint32_t)bb;
+                }
+            }
+        }
+    }
+    for (int i = 0; i < count; i++) {
+        uint32_t c = src[i];
+        uint32_t key = (((c >> 19) & 31) << 10) | (((c >> 11) & 31) << 5) | ((c >> 3) & 31);
+        dst[i] = (c & 0xFF000000u) | lut[key];
+    }
+}
+
+static void run_scale2x(const uint32_t *src, int w, int h)
+{
+    static uint32_t scaled[SS_MAX_VIEW_W * 2 * SS_SCREEN_H * 2];
+    SDL_Rect rect = { 0, 0, w * 2, h * 2 };
+    if (!scale2x_texture || w <= 0 || h <= 0 || w > SS_MAX_VIEW_W || h > SS_SCREEN_H)
+        return;
+    for (int y = 0; y < h; y++) {
+        const uint32_t *row_u = src + (size_t)(y > 0 ? y - 1 : 0) * (size_t)w;
+        const uint32_t *row_m = src + (size_t)y * (size_t)w;
+        const uint32_t *row_d = src + (size_t)(y + 1 < h ? y + 1 : h - 1) * (size_t)w;
+        uint32_t *out0 = scaled + (size_t)(y * 2) * (size_t)(w * 2);
+        uint32_t *out1 = out0 + (size_t)(w * 2);
+        for (int x = 0; x < w; x++) {
+            uint32_t p = row_m[x];
+            uint32_t a = row_u[x], d = row_d[x];
+            uint32_t c = row_m[x > 0 ? x - 1 : 0];
+            uint32_t b = row_m[x + 1 < w ? x + 1 : w - 1];
+            out0[x * 2]     = (c == a && c != d && a != b) ? a : p;
+            out0[x * 2 + 1] = (a == b && a != c && b != d) ? b : p;
+            out1[x * 2]     = (d == c && d != b && c != a) ? c : p;
+            out1[x * 2 + 1] = (b == d && b != a && d != c) ? d : p;
+        }
+    }
+    SDL_UpdateTexture(scale2x_texture, &rect, scaled, w * 2 * 4);
+    scale2x_ready = 1;
+}
+
 static SDL_Texture *ensure_shader_pattern(int preset)
 {
     uint32_t pixels[16];
     SDL_BlendMode mul_keep_alpha;
+    int size = preset == SHADER_LCD_RGB ? 3 : 4;
     int x, y;
     if (shader_patterns[preset])
         return shader_patterns[preset];
-    for (y = 0; y < 4; y++) {
-        for (x = 0; x < 4; x++) {
-            uint8_t shade = 255;
+    for (y = 0; y < size; y++) {
+        for (x = 0; x < size; x++) {
+            uint8_t r = 255, g = 255, b = 255;
             if (preset == SHADER_LCD) {
-                if (x == 3 && y == 3) shade = 140;
-                else if (x == 3 || y == 3) shade = 185;
+                uint8_t shade = (x == 3 && y == 3) ? 140 : (x == 3 || y == 3) ? 185 : 255;
+                r = g = b = shade;
+            } else if (preset == SHADER_LCD_RGB) {
+                r = (x == 0) ? 255 : 175;
+                g = (x == 1) ? 255 : 175;
+                b = (x == 2) ? 255 : 175;
+                if (y == 2) {
+                    r = (uint8_t)(r * 190 / 255);
+                    g = (uint8_t)(g * 190 / 255);
+                    b = (uint8_t)(b * 190 / 255);
+                }
             } else if (preset == SHADER_SCANLINES) {
-                if (y >= 2) shade = 155;
+                uint8_t shade = y >= 2 ? 155 : 255;
+                r = g = b = shade;
             } else if (preset == SHADER_CRT) {
-                if (y == 3) shade = 125;
-                else if (y == 2) shade = 185;
+                uint8_t shade = (y == 3) ? 125 : (y == 2) ? 185 : 255;
                 if (x == 3) shade = (uint8_t)(shade * 225 / 255);
+                r = g = b = shade;
             }
-            pixels[y * 4 + x] = 0xFF000000u | ((uint32_t)shade << 16) | ((uint32_t)shade << 8) | shade;
+            pixels[y * size + x] = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
         }
     }
-    shader_patterns[preset] = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, 4, 4);
+    shader_patterns[preset] = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, size, size);
     if (!shader_patterns[preset])
         return NULL;
-    SDL_UpdateTexture(shader_patterns[preset], NULL, pixels, 4 * 4);
+    SDL_UpdateTexture(shader_patterns[preset], NULL, pixels, size * 4);
     SDL_SetTextureScaleMode(shader_patterns[preset], SDL_SCALEMODE_NEAREST);
     mul_keep_alpha = SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_DST_COLOR, SDL_BLENDFACTOR_ZERO, SDL_BLENDOPERATION_ADD,
                                                 SDL_BLENDFACTOR_ZERO, SDL_BLENDFACTOR_ONE, SDL_BLENDOPERATION_ADD);
@@ -3253,14 +3340,21 @@ static SDL_Texture *ensure_shader_pattern(int preset)
 
 static void draw_game_texture(const SDL_FRect *source, const SDL_FRect *dst)
 {
+    int scale = option_shader == SHADER_LCD_RGB ? 3 : 4;
     int tw, th;
     SDL_Texture *prev_target;
+    SDL_Texture *src_tex = texture;
+    SDL_FRect src_rect = *source;
     if (option_shader == SHADER_OFF) {
         SDL_RenderTexture(renderer, texture, source, dst);
         return;
     }
-    tw = (int)source->w * 4;
-    th = (int)source->h * 4;
+    if (option_shader == SHADER_SCALE2X && scale2x_texture && scale2x_ready) {
+        src_tex = scale2x_texture;
+        src_rect = (SDL_FRect){ source->x * 2.0f, source->y * 2.0f, source->w * 2.0f, source->h * 2.0f };
+    }
+    tw = (int)source->w * scale;
+    th = (int)source->h * scale;
     if (tw <= 0 || th <= 0) {
         SDL_RenderTexture(renderer, texture, source, dst);
         return;
@@ -3286,10 +3380,10 @@ static void draw_game_texture(const SDL_FRect *source, const SDL_FRect *dst)
     }
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
     SDL_RenderClear(renderer);
-    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_NONE);
-    SDL_RenderTexture(renderer, texture, source, NULL);
-    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
-    if (option_shader >= SHADER_LCD && option_shader < SHADER_COUNT) {
+    SDL_SetTextureBlendMode(src_tex, SDL_BLENDMODE_NONE);
+    SDL_RenderTexture(renderer, src_tex, &src_rect, NULL);
+    SDL_SetTextureBlendMode(src_tex, SDL_BLENDMODE_BLEND);
+    if (option_shader >= SHADER_LCD && option_shader <= SHADER_CRT) {
         SDL_Texture *pat = ensure_shader_pattern(option_shader);
         if (pat)
             SDL_RenderTextureTiled(renderer, pat, NULL, 1.0f, NULL);
@@ -3601,14 +3695,32 @@ uint16_t ss_plat_present(const uint32_t *pixels, int packed)
         fb_stale = 1;                   /* uploaded only if the frame is composed */
     else
 #endif
-    SDL_UpdateTexture(texture, &update, pixels, width * 4);
+    {
+        static uint32_t color_buf[SS_MAX_VIEW_W * SS_SCREEN_H];
+        const uint32_t *shown = pixels;
+        if (option_gba_color && width <= SS_MAX_VIEW_W && height <= SS_SCREEN_H) {
+            apply_gba_colors(pixels, color_buf, width * height);
+            shown = color_buf;
+        }
+        SDL_UpdateTexture(texture, &update, shown, width * 4);
+        if (option_shader == SHADER_SCALE2X)
+            run_scale2x(shown, width, height);
+    }
     take_wide_picture(pixels, width, height, frontend);
     hud_have = hud != 0;
-    if (hud && (!hud_texture || !SDL_UpdateTexture(hud_texture, NULL, pixels + (size_t)width * (size_t)height, SS_SCREEN_W * 4))) {
-        hud_have = 0;                   /* the status display's layer follows the picture (runtime.h) */
-        if (!hud_failed)
-            fprintf(stderr, "video: the status display's layer could not be drawn (%s); the option is off for this run\n", SDL_GetError());
-        hud_failed = 1;
+    if (hud) {
+        static uint32_t hud_color_buf[SS_SCREEN_W * SS_HUD_ROWS];
+        const uint32_t *hud_src = pixels + (size_t)width * (size_t)height;
+        if (option_gba_color) {
+            apply_gba_colors(hud_src, hud_color_buf, SS_SCREEN_W * SS_HUD_ROWS);
+            hud_src = hud_color_buf;
+        }
+        if (!hud_texture || !SDL_UpdateTexture(hud_texture, NULL, hud_src, SS_SCREEN_W * 4)) {
+            hud_have = 0;                   /* the status display's layer follows the picture (runtime.h) */
+            if (!hud_failed)
+                fprintf(stderr, "video: the status display's layer could not be drawn (%s); the option is off for this run\n", SDL_GetError());
+            hud_failed = 1;
+        }
     }
     if (part) {
         part_to = SDL_GetTicksNS();
