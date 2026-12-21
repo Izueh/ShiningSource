@@ -28,7 +28,7 @@ function Get-InstalledVersion($Root) {
         $installed = Get-UpdateVersion ([IO.File]::ReadAllText($marker).Trim())
         if ($installed) { return $installed }
     }
-    return [version]'0.9.6'
+    return [version]'0.9.7'
 }
 
 function Get-UpdateRelease {

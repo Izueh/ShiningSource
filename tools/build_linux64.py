@@ -60,7 +60,7 @@ def main():
     (out / "lib").mkdir(parents=True, exist_ok=True)
     host = out / ("%s_linux64" % args.game)
     done = subprocess.run([build.clang(), *target, "-fuse-ld=lld",
-                           "-DSS_REBASED_HOST=1", "-DSS_HOST_VERSION=\"0.9.6\"",
+                           "-DSS_REBASED_HOST=1", "-DSS_HOST_VERSION=\"0.9.7\"",
                            "-O2", "-g", "-Wall", "-I", str(ROOT / "runtime/include"), *[f"-I{x}" for x in sdl_include],
                            *ra_build.flags(handheld=False),
                            str(ROOT / "runtime/host64/host_linux.c"), str(ROOT / "runtime/win32/plat_sdl.c"), str(ROOT / "runtime/plat/net_udp.c"),
