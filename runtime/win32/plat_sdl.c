@@ -2065,10 +2065,12 @@ static void item_change(int item, int step)
         option_qol_town_spawn = !option_qol_town_spawn;
         ss_qol_set_town_spawn(option_qol_town_spawn);
         which = SET_TOWN_SPAWN;
+        break;
     case ITEM_STASH:
         option_qol_stash = !option_qol_stash;
         ss_qol_set_stash(option_qol_stash);
         which = SET_STASH;
+        break;
     case ITEM_SHADER:
         option_shader = (option_shader + step + SHADER_COUNT) % SHADER_COUNT;
         which = SET_SHADER;

@@ -89,6 +89,8 @@ int ss_qol_town_spawn(void)
         town_spawn_enabled = (text && text[0] == '1') ? 1 : 0;
     }
     return town_spawn_enabled;
+}
+
 /* Shared storage (stash) across all character slots, off unless SS_QOL_STASH=1 or enabled in Options.
  * Each character keeps its own personal storage in personal_stash (preserved in shiningsource.sav), while
  * shared storage lives in <save_path>.stash. Live toggling (Esc or F9) swaps between them outside shops/storage. */
