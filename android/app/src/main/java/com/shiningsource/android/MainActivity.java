@@ -256,6 +256,13 @@ public class MainActivity extends Activity {
         });
         theme.button(achievements, false);
         settings.addView(achievements);
+        android.widget.CheckBox submit = new android.widget.CheckBox(this);
+        submit.setText(text("Send softcore unlocks to my linked account. This port is unofficial and unlocks cannot be undone.",
+                            "Enviar logros softcore a mi cuenta vinculada. Este port no es oficial y los logros no se pueden deshacer."));
+        submit.setChecked(getPreferences(MODE_PRIVATE).getBoolean("submit_ra", false));
+        submit.setOnCheckedChangeListener((button, on) ->
+                getPreferences(MODE_PRIVATE).edit().putBoolean("submit_ra", on).apply());
+        settings.addView(submit);
         Button report = new Button(this);
         report.setText(text("Share report...", "Compartir informe..."));
         report.setOnClickListener(view -> shareReport());
@@ -894,6 +901,9 @@ public class MainActivity extends Activity {
             try {
                 installAchievements("ra", achievementFolder());
                 env.println("SS_RA_DIR=" + achievementFolder().getAbsolutePath());
+                boolean submit = getPreferences(MODE_PRIVATE).getBoolean("submit_ra", false)
+                        && new File(achievementFolder(), "retroachievements.auth").isFile();
+                env.println("SS_RA_SUBMIT=" + (submit ? "1" : "0"));
             } catch (java.io.IOException ignored) {
                 notifyAccount(text("Achievements unavailable", "Logros no disponibles"));
             }

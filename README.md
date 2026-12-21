@@ -54,6 +54,12 @@ With a release that includes `recomplauncher.json`, you can also install
 through RecompLauncher on Windows or Linux. Choose your European `.gba` in
 Easy Setup. Display and audio settings are available on the game's page.
 
+**0.9.7** fixes a co-op transition crash and adds Android achievements,
+optional shared storage, town square spawn and display filters. See the
+[release notes](docs/RELEASE_0.9.7.md) for Windows x64, Linux x64, Android
+and GA36. The public relay was unreachable during testing. For LAN play,
+host locally and connect by IP.
+
 **0.9.2 (Windows, Android and Linux)** adds in-game co-op rooms, an updated
 Game Link screen, redesigned Windows and Android launchers, Wide Pro artwork,
 GameCube adapter support and fixes to the port's equipment and link handling.
