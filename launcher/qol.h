@@ -26,6 +26,7 @@ static void qol_environment()
 {
     SetEnvironmentVariableA("SS_QOL_BARS", setting("qol_bars", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_QOL_TOWN_SPAWN", setting("qol_town_spawn", "0") == "1" ? "1" : nullptr);
+    SetEnvironmentVariableA("SS_QOL_STASH", setting("qol_stash", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_KEYS_QOL", setting("keys_qol").empty() ? nullptr : setting("keys_qol").c_str());
 }
 
@@ -71,6 +72,14 @@ static void qol_page(const ImVec4 &gold, const ImVec4 &dim)
         ImGui::EndTable();
     }
     ImGui::EndDisabled();
+    ImGui::Spacing();
+    bool stash_tabs = setting("qol_stash_tabs", "0") == "1";
+    if (ImGui::Checkbox(text("Global stash tabs", "Pesta\xC3\xB1" "as de almac\xC3\xA9n globales"), &stash_tabs)) {
+        settings["qol_stash_tabs"] = stash_tabs ? "1" : "0";
+        save_settings();
+    }
+    ImGui::TextWrapped("%s", text("Shares the highest unlocked storage tab count (1-5) across all character slots.",
+                                  "Comparte la mayor cantidad de pesta\xC3\xB1" "as desbloqueadas del almac\xC3\xA9n (1-5) entre todos los personajes."));
     if (qol_capture >= 0) {             /* the box waits: the first key held is the new one, Esc cancels */
         int count = 0;
         const bool *state = SDL_GetKeyboardState(&count);
@@ -97,4 +106,11 @@ static void qol_page(const ImVec4 &gold, const ImVec4 &dim)
     }
     ImGui::TextWrapped("%s", text("Spawns in the town square (in front of the castle, same spot as Angel Ring) when loading a save or returning from a dungeon instead of the inn bed.",
                                   "Aparece en la plaza de la ciudad (frente al castillo, el mismo punto que Angel Ring) al cargar partida o volver de una mazmorra en lugar de la cama."));
+    bool stash = setting("qol_stash", "0") == "1";
+    if (ImGui::Checkbox(text("Shared storage between characters", "Almac\xC3\xA9n compartido entre personajes"), &stash)) {
+        settings["qol_stash"] = stash ? "1" : "0";
+        save_settings();
+    }
+    ImGui::TextWrapped("%s", text("Shares the 75-slot town storage across all 8 character slots using a separate stash file.",
+                                  "Comparte el almac\xC3\xA9n de 75 casillas de la ciudad entre los 8 espacios de personaje usando un archivo separado."));
 }
