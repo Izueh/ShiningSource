@@ -435,7 +435,11 @@ static void ReadToken(KhRa* ra) {
 /* Workers only fill their response. rcheevos callbacks are dispatched by Pump
  * on the owning thread, so UI access and frame evaluation cannot race. */
 #ifdef SS_RA_ONLINE
+#ifdef __ANDROID__
+#include "ra_https_android.inc"
+#else
 #include "ra_https_posix.inc"
+#endif
 #endif
 
 static int HttpWorker(void* userdata) {
@@ -922,7 +926,7 @@ KhRa* KhRaCreate(const char* directory, KhRaRead read, void* userdata, KhRaTrans
     file = DataFile(ra, "retroachievements.ini", RA_MODE("r"));
     if (file) { int value = 0; if (fscanf(file, "enabled=%d", &value) == 1) ra->enabled = value == 1; fclose(file); }
     ReadToken(ra);
-#ifdef SS_RA_ONLINE
+#if defined(SS_RA_ONLINE) && !defined(__ANDROID__)
     snprintf(sRaCaFile, sizeof(sRaCaFile), "%s/achievements/cacert.pem", ra->directory);
 #endif
 #ifndef _WIN32

@@ -65,6 +65,13 @@ def main():
     # the icon is the port's own (android/app/src/main/res/mipmap-*, drawn by tools/make_icon.py)
     shutil.copytree(skeleton / "gradle", stage / "gradle", dirs_exist_ok=True)
     shutil.copy2(skeleton / "gradlew.bat", stage / "gradlew.bat")
+    import ra_build
+    for name, source in ra_build.package_files().items():
+        if name.endswith('.pem'):
+            continue  # Android uses the system trust store.
+        dest = main_dir / 'assets/ra' / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, dest)
     # AssetManager and SDL's relative asset fallback both see this path as assets/launcher.
     artwork = main_dir / "assets/assets/launcher"
     artwork.mkdir(parents=True, exist_ok=True)
@@ -123,7 +130,7 @@ android {
  namespace 'com.shiningsource.android'
  compileSdk 35
  ndkVersion '%s'
- defaultConfig { applicationId 'com.shiningsource.android'; minSdk 21; targetSdk 35; versionCode 31; versionName '0.9.6' }
+ defaultConfig { applicationId 'com.shiningsource.android'; minSdk 21; targetSdk 35; versionCode 32; versionName '0.9.7' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
  buildTypes { debug { debuggable true }; release { minifyEnabled false } }
  lint { abortOnError false }

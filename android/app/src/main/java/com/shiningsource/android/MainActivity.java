@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
     private static final String SHA1 = "aa1288be9257337abdfe3034898cf6c7aa778fbc";      // Shining Soul II (Europe)
     private static final String CODE = "AU2P";                                          // its game code, at 0xAC
     private static final String DEFAULT_SERVER = "45.8.207.150:47900";
-    private static final int PICK_ROM = 1, ASK_STORAGE = 2;
+    private static final int PICK_ROM = 1, ASK_STORAGE = 2, PICK_RA = 97;
     private static final long SMALLEST = 1L << 20, LARGEST = 16L << 20;
     // what a file turned out to be; from OTHER_VERSION on it is kept (the Windows launcher also lets another version be tried)
     private static final int NOT_A_ROM = 0, OTHER_GAME = 1, OTHER_VERSION = 2, MODIFIED = 3, VERIFIED = 4;
@@ -235,6 +235,27 @@ public class MainActivity extends Activity {
         gameNote.setTextColor(RED);
         set(gameNote, "");
         foot.addView(gameNote);
+        Button achievements = new Button(this);
+        achievements.setText("RetroAchievements");
+        achievements.setOnClickListener(view -> {
+            File auth = new File(achievementFolder(), "retroachievements.auth");
+            new android.app.AlertDialog.Builder(this).setTitle("RetroAchievements")
+                .setMessage(auth.exists() ? text("Account linked. Changes apply next game.", "Cuenta vinculada. Los cambios se aplican al jugar.")
+                    : text("Offline achievements are available. To sync, choose your own retroachievements.auth from the handheld linking tool. Keep this file private.",
+                           "Los logros locales funcionan sin cuenta. Para sincronizar, elige tu retroachievements.auth de la herramienta de vinculacion. Mantenlo privado."))
+                .setPositiveButton(auth.exists() ? text("Unlink", "Desvincular") : text("Link", "Vincular"), (dialog, choice) -> {
+                    if (auth.exists()) {
+                        notifyAccount(auth.delete() ? text("Account unlinked", "Cuenta desvinculada")
+                                                    : text("Could not unlink", "No se pudo desvincular"));
+                    } else {
+                        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                        if (pick.resolveActivity(getPackageManager()) != null) startActivityForResult(pick, PICK_RA);
+                        else notifyAccount(text("No file picker available", "No se encontro un selector de archivos"));
+                    }
+                }).setNegativeButton(android.R.string.cancel, null).show();
+        });
+        theme.button(achievements, false);
+        settings.addView(achievements);
         Button report = new Button(this);
         report.setText(text("Share report...", "Compartir informe..."));
         report.setOnClickListener(view -> shareReport());
@@ -757,6 +778,33 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == PICK_RA) {
+            if (result != RESULT_OK || data == null || data.getData() == null) return;
+            Uri accountFile = data.getData();
+            new Thread(() -> {
+                byte[] contents = new byte[256];
+                try (java.io.DataInputStream in = new java.io.DataInputStream(getContentResolver().openInputStream(accountFile))) {
+                    in.readFully(contents);
+                    if (in.read() != -1 || contents[0] == 0 || contents[127] != 0 ||
+                            contents[128] == 0 || contents[255] != 0) throw new java.io.IOException();
+                    File dir = achievementFolder();
+                    if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException();
+                    File tmp = new File(dir, "link.tmp");
+                    try {
+                        try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) { out.write(contents); }
+                        try (PrintWriter ini = new PrintWriter(new File(dir, "retroachievements.ini"), "UTF-8")) {
+                            ini.println("enabled=1");
+                            if (ini.checkError()) throw new java.io.IOException();
+                        }
+                        if (!tmp.renameTo(new File(dir, "retroachievements.auth"))) throw new java.io.IOException();
+                    } finally { tmp.delete(); }
+                    runOnUiThread(() -> notifyAccount(text("Account imported. Connect in game.", "Cuenta importada. Conecta al jugar.")));
+                } catch (Exception ignored) {
+                    runOnUiThread(() -> notifyAccount(text("Cannot import this file", "No se pudo importar el archivo")));
+                } finally { java.util.Arrays.fill(contents, (byte)0); }
+            }).start();
+            return;
+        }
         if (request == AppUpdate.INSTALL_PERMISSION) {
             if (appUpdate != null) appUpdate.permissionResult();
             return;
@@ -805,6 +853,34 @@ public class MainActivity extends Activity {
             .putString("server", server.getText().toString()).apply();
     }
 
+    private File achievementFolder() {
+        return new File(getNoBackupFilesDir(), "ra");
+    }
+
+    private void notifyAccount(String message) {
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    private void installAchievements(String name, File dest) throws java.io.IOException {
+        String[] entries = getAssets().list(name);
+        if (entries != null && entries.length != 0) {
+            if (!dest.isDirectory() && !dest.mkdirs()) throw new java.io.IOException();
+            for (String child : entries) installAchievements(name + "/" + child, new File(dest, child));
+            return;
+        }
+        if (dest.isFile() && dest.length() > 0 && dest.lastModified() >= getPackageCodePathTime()) return;
+        File tmp = new File(dest.getPath() + ".tmp");
+        try (java.io.InputStream in = getAssets().open(name);
+             java.io.OutputStream out = new java.io.FileOutputStream(tmp)) {
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+        }
+        if (!tmp.renameTo(dest)) throw new java.io.IOException();
+    }
+
+    private long getPackageCodePathTime() { return new File(getPackageCodePath()).lastModified(); }
+
     private void start() {
         File folder = folder();
         if (folder == null || !remembered() || new File(folder, "rom.gba").length() < SMALLEST) {
@@ -815,6 +891,12 @@ public class MainActivity extends Activity {
         try {
             // settings of this run; a file named shiningsource.test.env next to it adds test settings
             PrintWriter env = new PrintWriter(new File(folder, "shiningsource.env"), "UTF-8");
+            try {
+                installAchievements("ra", achievementFolder());
+                env.println("SS_RA_DIR=" + achievementFolder().getAbsolutePath());
+            } catch (java.io.IOException ignored) {
+                notifyAccount(text("Achievements unavailable", "Logros no disponibles"));
+            }
             if (classic.isChecked()) {
                 env.println("SS_MODE=classic");
                 env.println("SS_BORDER=" + border.getText().toString().trim());

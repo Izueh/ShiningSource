@@ -29,9 +29,16 @@ add_library(main SHARED ${HOST_SOURCES}
     "${ROOT}/runtime/plat/net_udp.c")
 target_include_directories(main PRIVATE "${ROOT}/runtime/include")
 target_compile_options(main PRIVATE -O2 -Wall)
-target_compile_definitions(main PRIVATE SS_HOST_VERSION="0.9.6")
+target_compile_definitions(main PRIVATE SS_HOST_VERSION="0.9.7")
 if(NOT ANDROID_ABI STREQUAL "armeabi-v7a")
     target_compile_definitions(main PRIVATE SS_REBASED_HOST=1)
 endif()
 target_link_options(main PRIVATE -Wl,--no-undefined)
+set(RC "${ROOT}/third_party/rcheevos")
+file(GLOB RC_SOURCES "${RC}/src/rcheevos/*.c" "${RC}/src/rapi/*.c" "${RC}/src/rhash/*.c")
+target_sources(main PRIVATE ${RC_SOURCES} "${RC}/src/rc_client.c" "${RC}/src/rc_compat.c"
+    "${RC}/src/rc_util.c" "${RC}/src/rc_version.c" "${ROOT}/launcher/achievements/ra_client.c"
+    "${ROOT}/runtime/achievements/ach_host.c")
+target_include_directories(main PRIVATE "${RC}/include" "${RC}/src" "${ROOT}/launcher/achievements")
+target_compile_definitions(main PRIVATE SS_ACHIEVEMENTS=1 SS_RA_HANDHELD=1 SS_RA_ONLINE=1 RC_CLIENT_SUPPORTS_HASH)
 target_link_libraries(main PRIVATE SDL3::SDL3 log android m)
