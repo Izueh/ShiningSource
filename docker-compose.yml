@@ -1,0 +1,12 @@
+services:
+  ss_relay:
+    build:
+      context: ./relay
+      dockerfile: Dockerfile
+    container_name: ss_relay
+    restart: unless-stopped
+    ports:
+      - "47900:47900/udp"
+    # Optional: enforce a minimum client online build number (e.g., 903 for 0.9.3)
+    # environment:
+    #   - SS_RELAY_MIN_BUILD=903
