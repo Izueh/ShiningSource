@@ -1,8 +1,6 @@
 services:
   ss_relay:
-    build:
-      context: ./relay
-      dockerfile: Dockerfile
+    image: ghcr.io/izueh/ss_relay:latest
     container_name: ss_relay
     restart: unless-stopped
     ports:
